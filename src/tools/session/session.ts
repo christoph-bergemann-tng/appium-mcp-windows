@@ -8,19 +8,14 @@ import { errorResult, toolErrorMessage } from '../tool-response.js';
 
 const SESSION_ACTIONS = ['create', 'delete', 'list', 'select'] as const;
 
-const CREATE_SESSION_DESCRIPTION = `Create a new Appium session with Android, iOS or any device/driver Appium supports.
-      WORKFLOW FOR LOCAL SERVERS (no remoteServerUrl):
-      - Use select_device tool FIRST to discover devices and let the user choose platform and device
-      - Then call action=create with the selected platform
-      - For iOS simulators, call prepare_ios_simulator before action=create
-      - DO NOT assume or default to any platform
-      WORKFLOW FOR REMOTE SERVERS (remoteServerUrl provided):
-      - SKIP select_device tool entirely
-      - Infer the platform from the user's request (e.g., 'ios', 'android', or 'general')
-      - If platform is 'general', treat the provided capabilities as a pass-through W3C/Appium capability set (useful for non-Android/iOS drivers like Windows, macOS, or custom drivers)
-      - Infer device type from context when possible (e.g., 'simulator', 'real device')
-      - Call session with action=create directly with platform, remoteServerUrl, and any other capabilities from the user's request
-      - Example: User says 'start session with http://localhost:4723 for ios with iphone 17' → infer platform='ios' and call session(action=create) with remoteServerUrl and platform parameters`;
+const CREATE_SESSION_DESCRIPTION = `Create a new Appium session for Windows native application automation.
+      WORKFLOW:
+      - A remote Appium server with the Windows driver must be running (e.g. "appium --driver windows")
+      - Call action=create with platform='windows' and remoteServerUrl pointing to the Appium server
+      - Provide appium:app capability with the path to the executable or UWP app ID
+      - Alternatively, provide appium:appTopLevelWindow with a hex window handle to attach to an existing app
+      - Example: platform='windows', remoteServerUrl='http://localhost:4723', capabilities={ "appium:app": "C:\\\\Windows\\\\System32\\\\notepad.exe" }
+      - For non-Windows drivers, use platform='general' with appropriate capabilities`;
 
 const schema = z.object({
   action: z
@@ -28,31 +23,32 @@ const schema = z.object({
     .describe(
       'Action to perform. ' +
         `create: ${CREATE_SESSION_DESCRIPTION}` +
-        'delete: Delete a mobile session and clean up resources. If sessionId is omitted, deletes the active session.' +
+        'delete: Delete a session and clean up resources. If sessionId is omitted, deletes the active session.' +
         'list: List all active Appium sessions managed by this MCP server, including active flag and current context.' +
         'select: Set an existing Appium session as the active session for subsequent tool calls (requires sessionId).'
     ),
   platform: z
-    .enum(['ios', 'android', 'general'])
+    .enum(['windows', 'general'])
     .optional()
     .describe(
       'Required for create. ' +
-        'For local servers, must match the platform selected via select_device. ' +
-        'Use "general" for non-Android/iOS drivers (Windows, macOS, custom). ' +
-        'For remote servers, infer from context.'
+        'Use "windows" for Windows native app automation (UWP, WinForms, WPF, Win32). ' +
+        'Use "general" for other drivers with custom capabilities.'
     ),
   capabilities: z
     .record(z.string(), z.any())
     .optional()
     .describe(
-      'Optional W3C capabilities for create. Applied on top of defaults for ios/android, or used as-is for general. ' +
-        'Common: appium:app, appium:deviceName, appium:platformVersion, appium:bundleId.'
+      'Optional W3C capabilities for create. For Windows: appium:app (executable path or UWP app ID) ' +
+        'or appium:appTopLevelWindow (hex window handle). ' +
+        'Other useful caps: appium:appArguments, appium:appWorkingDir, appium:createSessionTimeout.'
     ),
   remoteServerUrl: z
     .string()
     .optional()
     .describe(
-      'Remote Appium server URL for create (e.g. http://localhost:4723). Omit to use local server.'
+      'Remote Appium server URL for create (e.g. http://localhost:4723). ' +
+        'Required for Windows sessions. The Appium server must have the Windows driver installed.'
     ),
   sessionId: z
     .string()
@@ -66,7 +62,7 @@ export default function session(server: FastMCP): void {
   server.addTool({
     name: 'appium_session_management',
     description:
-      'Manage Appium sessions. Use action=create to start a session, delete to stop one, list to see all active sessions, or select to switch the active session.',
+      'Manage Appium sessions for Windows automation. Use action=create to start a session with a Windows app, delete to stop one, list to see all active sessions, or select to switch the active session.',
     parameters: schema,
     annotations: {
       destructiveHint: true,

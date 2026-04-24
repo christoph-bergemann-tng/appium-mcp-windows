@@ -1,16 +1,7 @@
 import { access, readFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { URL } from 'node:url';
-import { AndroidUiautomator2Driver } from 'appium-uiautomator2-driver';
-import { XCUITestDriver } from 'appium-xcuitest-driver';
 import { setSession, listSessions } from '../../session-store.js';
-import {
-  getSelectedDevice,
-  getSelectedDeviceType,
-  getSelectedDeviceInfo,
-  clearSelectedDevice,
-} from './select-device.js';
-import { IOSManager } from '../../devicemanager/ios-manager.js';
 import log from '../../logger.js';
 import {
   createUIResource,
@@ -30,8 +21,7 @@ interface Capabilities {
 
 // Define capabilities config type
 interface CapabilitiesConfig {
-  android: Record<string, any>;
-  ios: Record<string, any>;
+  windows: Record<string, any>;
   general: Record<string, any>;
 }
 
@@ -41,7 +31,7 @@ interface CapabilitiesConfig {
 async function loadCapabilitiesConfig(): Promise<CapabilitiesConfig> {
   const configPath = process.env.CAPABILITIES_CONFIG;
   if (!configPath) {
-    return { android: {}, ios: {}, general: {} };
+    return { windows: {}, general: {} };
   }
 
   try {
@@ -50,7 +40,7 @@ async function loadCapabilitiesConfig(): Promise<CapabilitiesConfig> {
     return JSON.parse(configContent);
   } catch (error: unknown) {
     log.warn(`Failed to parse capabilities config: ${toolErrorMessage(error)}`);
-    return { android: {}, ios: {}, general: {} };
+    return { windows: {}, general: {} };
   }
 }
 
@@ -70,26 +60,23 @@ export function filterEmptyCapabilities(
 }
 
 /**
- * Build Android capabilities by merging defaults, config, device selection, and custom capabilities
+ * Build Windows capabilities by merging defaults, config, and custom capabilities.
+ *
+ * The Windows driver (appium-windows-driver) requires:
+ * - platformName: 'windows'
+ * - appium:automationName: 'windows'
+ * - appium:app: path to executable or UWP app ID, or appium:appTopLevelWindow
  */
-export function buildAndroidCapabilities(
+export function buildWindowsCapabilities(
   configCaps: Record<string, any>,
-  customCaps: Record<string, any> | undefined,
-  isRemoteServer: boolean
+  customCaps: Record<string, any> | undefined
 ): Capabilities {
   const defaultCaps: Capabilities = {
-    platformName: 'Android',
-    'appium:automationName': 'UiAutomator2',
-    'appium:deviceName': 'Android Device',
+    platformName: 'Windows',
+    'appium:automationName': 'Windows',
   };
 
-  const selectedDeviceUdid = isRemoteServer ? undefined : getSelectedDevice();
-
-  const additionalCaps = {
-    'appium:settings[actionAcknowledgmentTimeout]': 0,
-    'appium:settings[waitForIdleTimeout]': 0,
-    'appium:settings[waitForSelectorTimeout]': 0,
-    'appium:autoGrantPermissions': true,
+  const additionalCaps: Record<string, any> = {
     'appium:newCommandTimeout': 300,
   };
 
@@ -97,99 +84,8 @@ export function buildAndroidCapabilities(
     ...defaultCaps,
     ...additionalCaps,
     ...configCaps,
-    ...(selectedDeviceUdid && { 'appium:udid': selectedDeviceUdid }),
     ...customCaps,
   };
-
-  if (selectedDeviceUdid) {
-    clearSelectedDevice();
-  }
-
-  return filterEmptyCapabilities(capabilities);
-}
-
-/**
- * Validate iOS device selection when multiple devices are available
- */
-export async function validateIOSDeviceSelection(
-  deviceType: 'simulator' | 'real' | null
-): Promise<void> {
-  if (!deviceType) {
-    return;
-  }
-
-  const iosManager = IOSManager.getInstance();
-  const devices = await iosManager.getDevicesByType(deviceType);
-
-  if (devices.length > 1) {
-    const selectedDevice = getSelectedDevice();
-    if (!selectedDevice) {
-      throw new Error(
-        `Multiple iOS ${deviceType === 'simulator' ? 'simulators' : 'devices'} found (${devices.length}). Please use the select_device tool to choose which device to use before creating a session.`
-      );
-    }
-  }
-}
-
-/**
- * Build iOS capabilities by merging defaults, config, device selection, and custom capabilities
- */
-export async function buildIOSCapabilities(
-  configCaps: Record<string, any>,
-  customCaps: Record<string, any> | undefined,
-  isRemoteServer: boolean
-): Promise<Capabilities> {
-  const deviceType = isRemoteServer ? null : getSelectedDeviceType();
-  await validateIOSDeviceSelection(deviceType);
-
-  // Get selected device info BEFORE constructing defaultCaps so we can use the actual device name
-  const selectedDeviceUdid = isRemoteServer ? undefined : getSelectedDevice();
-  const selectedDeviceInfo = isRemoteServer
-    ? undefined
-    : getSelectedDeviceInfo();
-
-  log.debug('Selected device info:', selectedDeviceInfo);
-
-  const defaultCaps: Capabilities = {
-    platformName: 'iOS',
-    'appium:automationName': 'XCUITest',
-    'appium:deviceName': selectedDeviceInfo?.name || 'iPhone Simulator',
-  };
-
-  const platformVersion =
-    selectedDeviceInfo?.platform && selectedDeviceInfo.platform.trim() !== ''
-      ? selectedDeviceInfo.platform
-      : undefined;
-
-  const additionalCaps =
-    deviceType === 'simulator'
-      ? {
-          'appium:usePrebuiltWDA': true,
-          'appium:wdaStartupRetries': 4,
-          'appium:wdaStartupRetryInterval': 20000,
-        }
-      : {};
-  additionalCaps['appium:newCommandTimeout'] = 300;
-  additionalCaps['appium:settings[animationCoolOffTimeout]'] = 0.5;
-  additionalCaps['appium:settings[maxTypingFrequency]'] = 45;
-  additionalCaps['appium:settings[pageSourceExcludedAttributes]'] = 'visible';
-
-  log.debug('Platform version:', platformVersion);
-
-  const capabilities = {
-    ...defaultCaps,
-    ...additionalCaps,
-    // Auto-detected platform version as fallback (before config)
-    ...(platformVersion && { 'appium:platformVersion': platformVersion }),
-    ...configCaps,
-    ...(selectedDeviceUdid && { 'appium:udid': selectedDeviceUdid }),
-    // customCaps should override additionalCaps.
-    ...customCaps,
-  };
-
-  if (selectedDeviceUdid) {
-    clearSelectedDevice();
-  }
 
   return filterEmptyCapabilities(capabilities);
 }
@@ -203,11 +99,6 @@ export function getPortFromUrl(url: URL): number {
 
 /**
  * Validate the provided remote server URL.
- *
- * @param remoteServerUrl - The URL of the remote Appium server to validate.
- * @param regexRule - Optional regular expression string to further validate the URL format.
- * If the regexRule is provided, the URL must match the regex pattern to be considered valid.
- * @throws {Error} If the URL is invalid.
  */
 export function validateRemoteServerUrl(
   remoteServerUrl: string,
@@ -220,72 +111,14 @@ export function validateRemoteServerUrl(
 }
 
 /**
- * Create the appropriate driver instance for the given platform
- */
-function createDriverForPlatform(platform: 'android' | 'ios'): any {
-  if (platform === 'android') {
-    const driver = new AndroidUiautomator2Driver({} as any);
-    driver.relaxedSecurityEnabled = true;
-    return driver;
-  }
-  if (platform === 'ios') {
-    const driver = new XCUITestDriver({} as any);
-    driver.relaxedSecurityEnabled = true;
-    return driver;
-  }
-  throw new Error(
-    `Unsupported platform: ${platform}. Please choose 'android' or 'ios'.`
-  );
-}
-
-/**
- * Create a new session with the given driver and capabilities
- */
-async function createDriverSession(
-  driver: any,
-  capabilities: Capabilities
-): Promise<string> {
-  // @ts-ignore
-  const result = await driver.createSession(null, {
-    alwaysMatch: capabilities,
-    firstMatch: [{}],
-  });
-  // Appium drivers return [sessionId, caps], extract just the session ID
-  return Array.isArray(result) ? result[0] : result;
-}
-
-/**
- * Registers a tool for creating a new mobile session with Android or iOS devices.
+ * Create a new session with the Windows driver via a remote Appium server.
  *
- * This function adds a 'create_session' tool to the provided server that handles
- * mobile session creation with support for both local and remote Appium servers.
- *
- * @param server - The server instance to which the create_session tool will be added
- *
- * @tool create_session
- * @description Creates a new mobile session with Android or iOS device. Requires prior
- * platform selection via the select_device tool. Supports both local and remote
- * Appium server connections.
- *
- * @param {Object} args - Tool execution arguments
- * @param {'ios' | 'android'} args.platform - REQUIRED. The target platform, must match
- * the platform explicitly selected via select_device tool
- * @param {Object} [args.capabilities] - Optional custom W3C format capabilities
- * @param {string} [args.remoteServerUrl] - Optional remote Appium server URL
- * (e.g., http://localhost:4723). If not provided, uses local Appium server
- *
- * @returns {Promise<Object>} Response object containing:
- * - text: Success message with session ID and device details
- * - ui: Interactive session dashboard UI component
- *
- * @throws {Error} If session creation fails or platform capabilities cannot be loaded
- *
- * @example
- * // Register the tool
- * createSession(server);
+ * Windows sessions always connect to a remote Appium server that has the
+ * appium-windows-driver installed. The Appium server must be running on
+ * the Windows machine where WinAppDriver is installed.
  */
 export async function createSessionAction(args: {
-  platform: 'ios' | 'android' | 'general';
+  platform: 'windows' | 'general';
   capabilities?: Record<string, any>;
   remoteServerUrl?: string;
 }): Promise<any> {
@@ -296,19 +129,21 @@ export async function createSessionAction(args: {
       remoteServerUrl,
     } = args;
 
+    if (!remoteServerUrl) {
+      throw new Error(
+        'remoteServerUrl is required for Windows sessions. ' +
+          'Start an Appium server with the Windows driver installed ' +
+          '(e.g. "appium --driver windows") and provide its URL ' +
+          '(e.g. http://localhost:4723).'
+      );
+    }
+
     const configCapabilities = await loadCapabilitiesConfig();
     let finalCapabilities;
-    if (platform === 'android') {
-      finalCapabilities = buildAndroidCapabilities(
-        configCapabilities.android,
-        customCapabilities,
-        !!remoteServerUrl
-      );
-    } else if (platform === 'ios') {
-      finalCapabilities = await buildIOSCapabilities(
-        configCapabilities.ios,
-        customCapabilities,
-        !!remoteServerUrl
+    if (platform === 'windows') {
+      finalCapabilities = buildWindowsCapabilities(
+        configCapabilities.windows,
+        customCapabilities
       );
     } else {
       finalCapabilities = {
@@ -321,46 +156,34 @@ export async function createSessionAction(args: {
       `Creating new ${platform.toUpperCase()} session with capabilities:`,
       JSON.stringify(finalCapabilities, null, 2)
     );
-    let sessionId;
-    if (remoteServerUrl) {
-      validateRemoteServerUrl(
-        remoteServerUrl,
-        process.env.REMOTE_SERVER_URL_ALLOW_REGEX
-      );
 
-      const remoteUrl = new URL(remoteServerUrl);
-      const protocol = remoteUrl.protocol.replace(':', '');
-      const port = getPortFromUrl(remoteUrl);
-      const user = remoteUrl.username
-        ? decodeURIComponent(remoteUrl.username)
-        : undefined;
-      const key = remoteUrl.password
-        ? decodeURIComponent(remoteUrl.password)
-        : undefined;
-      log.info(
-        `Sending capabilities to remote server: ${protocol}://${remoteUrl.hostname}:${port}${remoteUrl.pathname}`
-      );
-      const client = await WebDriver.newSession({
-        protocol,
-        hostname: remoteUrl.hostname,
-        port,
-        path: remoteUrl.pathname,
-        ...(user && key ? { user, key } : {}),
-        capabilities: finalCapabilities,
-      });
-      sessionId = client.sessionId;
-      setSession(client, client.sessionId, finalCapabilities);
-    } else {
-      if (platform === 'general') {
-        throw new Error(
-          'platform="general" requires a remoteServerUrl — local drivers are not supported for general sessions.'
-        );
-      }
-      const driver = createDriverForPlatform(platform);
-      log.info(`Sending session with ${driver.constructor.name}`);
-      sessionId = await createDriverSession(driver, finalCapabilities);
-      setSession(driver, sessionId, finalCapabilities);
-    }
+    validateRemoteServerUrl(
+      remoteServerUrl,
+      process.env.REMOTE_SERVER_URL_ALLOW_REGEX
+    );
+
+    const remoteUrl = new URL(remoteServerUrl);
+    const protocol = remoteUrl.protocol.replace(':', '');
+    const port = getPortFromUrl(remoteUrl);
+    const user = remoteUrl.username
+      ? decodeURIComponent(remoteUrl.username)
+      : undefined;
+    const key = remoteUrl.password
+      ? decodeURIComponent(remoteUrl.password)
+      : undefined;
+    log.info(
+      `Sending capabilities to remote server: ${protocol}://${remoteUrl.hostname}:${port}${remoteUrl.pathname}`
+    );
+    const client = await WebDriver.newSession({
+      protocol,
+      hostname: remoteUrl.hostname,
+      port,
+      path: remoteUrl.pathname,
+      ...(user && key ? { user, key } : {}),
+      capabilities: finalCapabilities,
+    });
+    const sessionId = client.sessionId;
+    setSession(client, client.sessionId, finalCapabilities);
 
     const sessionIdStr =
       typeof sessionId === 'string'
@@ -374,7 +197,7 @@ export async function createSessionAction(args: {
     const totalSessions = listSessions().length;
 
     const textResponse = textResult(
-      `${platform.toUpperCase()} session created successfully with ID: ${sessionIdStr}\nPlatform: ${finalCapabilities.platformName}\nAutomation: ${finalCapabilities['appium:automationName']}\nDevice: ${finalCapabilities['appium:deviceName']}\nActive sessions: ${totalSessions}`
+      `${platform.toUpperCase()} session created successfully with ID: ${sessionIdStr}\nPlatform: ${finalCapabilities.platformName}\nAutomation: ${finalCapabilities['appium:automationName']}\nApp: ${finalCapabilities['appium:app'] ?? 'N/A'}\nActive sessions: ${totalSessions}`
     );
 
     const uiResource = createUIResource(

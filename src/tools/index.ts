@@ -2,29 +2,19 @@
  * Tools Registration Module
  *
  * This file registers all available MCP tools with the server.
- *
- * ADDING A NEW TOOL:
- * 1. Create your tool file in src/tools/
- * 2. Import it at the top of this file
- * 3. Call it in the registerTools function below
- *
- * See docs/CONTRIBUTING.md for detailed instructions.
- * See src/tools/README.md for tool organization.
- * See src/tools/metadata/README.md for YAML metadata approach.
+ * Configured for Windows native application automation.
  */
 import type { ContentResult, FastMCP } from 'fastmcp';
 import log from '../logger.js';
 import answerAppium from './documentation/answer-appium.js';
-import appiumSkills from './documentation/appium-skills.js';
+
 import session from './session/session.js';
 import generateLocators from './test-generation/locators.js';
 import selectDevice from './session/select-device.js';
-import mobileDeviceControl from './session/device-control.js';
-import geolocation from './session/geolocation.js';
+import deviceControl from './session/device-control.js';
 import deviceInfo from './session/device-info.js';
 import fileTransfer from './session/file-transfer.js';
 import driverSettings from './session/driver-settings.js';
-import prepareIosSimulator from './ios/prepare-ios-simulator.js';
 import generateTest from './test-generation/generate-tests.js';
 import gesture from './gestures/gesture.js';
 import performActionsTool from './gestures/perform-actions.js';
@@ -37,14 +27,11 @@ import getText from './interactions/get-text.js';
 import getElementAttribute from './interactions/get-element-attribute.js';
 import getActiveElement from './interactions/active-element.js';
 import getPageSource from './interactions/get-page-source.js';
-import orientation from './interactions/orientation.js';
 import clipboard from './interactions/clipboard.js';
 import alert from './interactions/handle-alert.js';
 import screenshot from './interactions/screenshot.js';
 import getWindowSize from './interactions/window-size.js';
 import screenRecording from './interactions/screen-recording.js';
-import app from './app-management/app.js';
-import mobilePermissions from './app-management/permissions.js';
 import context from './context/context.js';
 
 type RegisteredTool = Parameters<FastMCP['addTool']>[0];
@@ -105,7 +92,6 @@ export default function registerTools(server: FastMCP): void {
             ) {
               return '[REDACTED]';
             }
-            // Avoid logging extremely large buffers/strings
             if (value && typeof value === 'string' && value.length > 2000) {
               return `[string:${value.length}]`;
             }
@@ -162,16 +148,12 @@ export default function registerTools(server: FastMCP): void {
   // Session Management
   selectDevice(server);
   session(server);
-  mobileDeviceControl(server);
-  geolocation(server);
+  deviceControl(server);
   deviceInfo(server);
   fileTransfer(server);
   driverSettings(server);
 
-  // iOS Setup
-  prepareIosSimulator(server);
-
-  // Gestures (touch input)
+  // Gestures (mouse/touch input)
   gesture(server);
   dragAndDrop(server);
   performActionsTool(server);
@@ -190,15 +172,10 @@ export default function registerTools(server: FastMCP): void {
   clipboard(server);
   getActiveElement(server);
   getPageSource(server);
-  orientation(server);
   alert(server);
   screenshot(server);
   getWindowSize(server);
   screenRecording(server);
-
-  // App Management
-  app(server);
-  mobilePermissions(server);
 
   // Context Management
   context(server);
@@ -209,6 +186,5 @@ export default function registerTools(server: FastMCP): void {
 
   // Documentation
   answerAppium(server);
-  appiumSkills(server);
   log.info('All tools registered');
 }

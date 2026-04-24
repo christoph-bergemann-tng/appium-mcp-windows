@@ -13,7 +13,6 @@ import {
 } from '../tool-response.js';
 
 // Module-level singleton: ensures the LRU cache persists across tool calls.
-// Creating a new AIVisionFinder() on every call would reset the cache each time.
 let _finderInstance: AIVisionFinder | null = null;
 function getAIVisionFinder(): AIVisionFinder {
   if (!_finderInstance) {
@@ -30,17 +29,16 @@ export const findElementSchema = z.object({
     'class name',
     'accessibility id',
     'css selector',
-    '-android uiautomator',
-    '-ios predicate string',
-    '-ios class chain',
-    'ai_instruction', // NEW: AI-based natural language finding
+    'tag name',
+    'ai_instruction',
   ]),
   selector: z
     .string()
     .optional()
     .describe(
       'The selector to find the element. ' +
-        'REQUIRED for all traditional strategies (xpath, id, name, class name, accessibility id, css selector, -android uiautomator, -ios predicate string, -ios class chain). ' +
+        'REQUIRED for all traditional strategies (xpath, id, name, class name, accessibility id, css selector, tag name). ' +
+        'For Windows apps: use accessibility id (AutomationId), name (Name), class name (ClassName), tag name (LocalizedControlType), id (RuntimeId), or xpath. ' +
         'NOT required when strategy is "ai_instruction" — use ai_instruction field instead.'
     ),
   ai_instruction: z
@@ -60,23 +58,30 @@ export default function findElement(server: FastMCP): void {
     name: 'appium_find_element',
     description: `Find a specific element by strategy and selector which will return a uuid that can be used for interactions.
 
-**Traditional Mode**: Use strategy + selector (xpath, id, accessibility id, etc.)
+**Traditional Mode**: Use strategy + selector (xpath, accessibility id, name, class name, tag name, id, css selector)
 **AI Mode**: Use strategy='ai_instruction' + ai_instruction="natural language description"
 
-[PRIORITY 2: Use this to search for a target element by xpath, id, accessibility id, etc.]
+[PRIORITY 2: Use this to search for a target element]
+
+**Windows Element Location Strategies** (speed ranking):
+- accessibility id: AutomationId attribute (fastest, most reliable)
+- name: Name attribute
+- class name: ClassName attribute (e.g. TextBlock, Button)
+- tag name: LocalizedControlType (e.g. Text, Edit) - upper camel case
+- id: RuntimeId (decimal, e.g. 42.333896.3.1)
+- xpath: Custom XPath query on any attribute (slowest)
 
 **AI Mode Examples**:
-- ai_instruction: "yellow search hotel button"
-- ai_instruction: "username input field at top"
-- ai_instruction: "settings icon in top-right corner"
+- ai_instruction: "Save button in the toolbar"
+- ai_instruction: "text field labeled Username"
+- ai_instruction: "close button in top-right corner"
 
 **Environment Variables Required for AI Mode**:
 - AI_VISION_API_BASE_URL: Vision model API endpoint (required)
 - AI_VISION_API_KEY: API authentication key (required)
 - AI_VISION_MODEL: Model name (optional, defaults to Qwen3-VL-235B-A22B-Instruct)
-- AI_VISION_COORD_TYPE: Coordinate type (optional, defaults to normalized)
 
-**Scrolling until an element appears**: use \`appium_gesture\` with \`action=scroll_to_element\` (same strategy + selector), not this tool.`,
+**Scrolling until an element appears**: use \`appium_gesture\` with \`action=scroll_to_element\`.`,
     parameters: findElementSchema,
     annotations: {
       readOnlyHint: true,
@@ -118,7 +123,7 @@ export default function findElement(server: FastMCP): void {
         if (!args.ai_instruction) {
           throw new Error(
             'ai_instruction is required when strategy is ai_instruction. ' +
-              'Example: { strategy: "ai_instruction", ai_instruction: "yellow search button at bottom" }'
+              'Example: { strategy: "ai_instruction", ai_instruction: "Save button in toolbar" }'
           );
         }
 
@@ -126,10 +131,7 @@ export default function findElement(server: FastMCP): void {
           `Finding element using AI with instruction: "${args.ai_instruction}"`
         );
 
-        // Step 1: Capture screenshot
         const screenshotBase64 = await getScreenshot(driver);
-
-        // Step 2: Get image dimensions using @appium/support
         const imageBuffer = Buffer.from(screenshotBase64, 'base64');
         const sharp = imageUtil.requireSharp();
         const metadata = await sharp(imageBuffer).metadata();
@@ -139,8 +141,6 @@ export default function findElement(server: FastMCP): void {
         }
 
         const { width, height } = metadata;
-
-        // Step 3: Find element using AI (singleton to preserve LRU cache across calls)
         const finder = getAIVisionFinder();
         const result = await finder.findElement(
           screenshotBase64,
@@ -149,11 +149,8 @@ export default function findElement(server: FastMCP): void {
           height
         );
 
-        // Step 4: Create special elementUUID containing coordinates
-        // Format: "ai-element:{x},{y}:{bbox}"
         const elementUUID = `ai-element:${result.center.x},${result.center.y}:${result.bbox.join(',')}`;
 
-        // Step 5: Build response text with optional annotated image path
         let detail = `Successfully found "${result.target}" at coordinates (${result.center.x}, ${result.center.y}) using AI vision.`;
 
         if (result.annotatedImagePath) {

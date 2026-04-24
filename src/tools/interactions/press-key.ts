@@ -1,15 +1,6 @@
 import type { ContentResult, FastMCP } from 'fastmcp';
 import { z } from 'zod';
-import {
-  getPlatformName,
-  isAndroidUiautomator2DriverSession,
-  isXCUITestDriverSession,
-  isRemoteDriverSession,
-  PLATFORM,
-} from '../../session-store.js';
 import { execute } from '../../command.js';
-import type { AndroidUiautomator2Driver } from 'appium-uiautomator2-driver';
-import type { XCUITestDriver } from 'appium-xcuitest-driver';
 import {
   resolveDriver,
   textResult,
@@ -17,26 +8,51 @@ import {
   toolErrorMessage,
 } from '../tool-response.js';
 
-const ANDROID_KEYCODE_MAP: Record<string, number> = {
-  BACK: 4,
-  HOME: 3,
-  APP_SWITCH: 187,
+/**
+ * Windows Virtual Key Code map for common keys.
+ * See: https://learn.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes
+ */
+const WINDOWS_KEY_MAP: Record<string, number> = {
+  ENTER: 0x0d,
+  TAB: 0x09,
+  ESCAPE: 0x1b,
+  BACKSPACE: 0x08,
+  DELETE: 0x2e,
+  SPACE: 0x20,
+  UP: 0x26,
+  DOWN: 0x28,
+  LEFT: 0x25,
+  RIGHT: 0x27,
+  HOME: 0x24,
+  END: 0x23,
+  PAGE_UP: 0x21,
+  PAGE_DOWN: 0x22,
+  F1: 0x70,
+  F2: 0x71,
+  F3: 0x72,
+  F4: 0x73,
+  F5: 0x74,
+  F6: 0x75,
+  F7: 0x76,
+  F8: 0x77,
+  F9: 0x78,
+  F10: 0x79,
+  F11: 0x7a,
+  F12: 0x7b,
+  INSERT: 0x2d,
+  PRINT_SCREEN: 0x2c,
+  SCROLL_LOCK: 0x91,
+  PAUSE: 0x13,
+  CAPS_LOCK: 0x14,
+  NUM_LOCK: 0x90,
+  WIN: 0x5b,
+  APPS: 0x5d, // Context menu key
+  ALT: 0x12,
+  CTRL: 0x11,
+  SHIFT: 0x10,
 };
-const ANDROID_KEYS_DESCRIPTION = Object.keys(ANDROID_KEYCODE_MAP).join(', ');
 
-const IOS_BUTTON_MAP: Record<string, string> = {
-  HOME: 'home',
-  VOLUME_UP: 'volumeup',
-  VOLUME_DOWN: 'volumedown',
-  UP: 'up',
-  DOWN: 'down',
-  LEFT: 'left',
-  RIGHT: 'right',
-  MENU: 'menu',
-  PLAY_PAUSE: 'playpause',
-  SELECT: 'select',
-};
-const IOS_BUTTONS_DESCRIPTION = Object.keys(IOS_BUTTON_MAP).join(', ');
+const WINDOWS_KEYS_DESCRIPTION = Object.keys(WINDOWS_KEY_MAP).join(', ');
 
 export default function pressKey(server: FastMCP): void {
   const pressKeySchema = z
@@ -46,47 +62,48 @@ export default function pressKey(server: FastMCP): void {
         .optional()
         .describe('Session ID to target. If omitted, uses the active session.'),
       key: z
-        .enum([
-          'BACK',
-          'HOME',
-          'APP_SWITCH',
-          'VOLUME_UP',
-          'VOLUME_DOWN',
-          'UP',
-          'DOWN',
-          'LEFT',
-          'RIGHT',
-          'MENU',
-          'PLAY_PAUSE',
-          'SELECT',
-        ])
+        .enum(Object.keys(WINDOWS_KEY_MAP) as [string, ...string[]])
         .optional()
         .describe(
-          `Logical key/button to press. On Android: ${ANDROID_KEYS_DESCRIPTION}. On iOS/tvOS: ${IOS_BUTTONS_DESCRIPTION}.`
+          `Logical key to press. Available keys: ${WINDOWS_KEYS_DESCRIPTION}.`
         ),
-      keyCode: z
+      virtualKeyCode: z
         .number()
         .int()
         .optional()
         .describe(
-          'Android keycode to press. If provided, takes precedence over key for Android.'
+          'Windows virtual key code (hex integer). See https://learn.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes. Takes precedence over key.'
         ),
-      isLongPress: z
-        .boolean()
+      text: z
+        .string()
         .optional()
         .describe(
-          'Android only. Whether to perform a long press. Defaults to false.'
+          'Text to type using the windows: keys command. Use this for typing text strings.'
+        ),
+      modifiers: z
+        .array(z.enum(['Shift', 'Ctrl', 'Alt', 'Win']))
+        .optional()
+        .describe(
+          'Modifier keys to hold while pressing the key. Example: ["Ctrl", "Shift"] for Ctrl+Shift+key.'
         ),
     })
-    .refine((value) => value.key !== undefined || value.keyCode !== undefined, {
-      message: 'Either key or keyCode must be provided',
-      path: ['key'],
-    });
+    .refine(
+      (value) =>
+        value.key !== undefined ||
+        value.virtualKeyCode !== undefined ||
+        value.text !== undefined,
+      {
+        message: 'Either key, virtualKeyCode, or text must be provided',
+        path: ['key'],
+      }
+    );
 
   server.addTool({
-    name: 'appium_mobile_press_key',
+    name: 'appium_press_key',
     description:
-      'Press navigation keys (BACK, HOME, APP_SWITCH) on Android or physical buttons (HOME, volume, etc.) on iOS/tvOS.',
+      'Press keyboard keys on Windows. Supports named keys (ENTER, TAB, F1-F12, arrows, etc.), ' +
+      'virtual key codes, text input, and modifier key combinations (Ctrl+C, Alt+F4, etc.). ' +
+      'Uses the Windows driver\'s "windows: keys" command.',
     parameters: pressKeySchema,
     annotations: {
       readOnlyHint: false,
@@ -102,70 +119,65 @@ export default function pressKey(server: FastMCP): void {
       }
       const { driver } = resolved;
 
-      const platform = getPlatformName(driver);
-      const { key, keyCode, isLongPress } = args;
+      const { key, virtualKeyCode, text, modifiers } = args;
 
       try {
-        if (platform === PLATFORM.android) {
+        const actions: any[] = [];
+
+        // Press modifier keys down
+        if (modifiers && modifiers.length > 0) {
+          for (const mod of modifiers) {
+            const modCode = WINDOWS_KEY_MAP[mod.toUpperCase()];
+            if (modCode) {
+              actions.push({ virtualKeyCode: modCode, down: true });
+            }
+          }
+        }
+
+        // Handle the main key action
+        if (text) {
+          actions.push({ text });
+        } else {
           const resolvedKeyCode =
-            keyCode ?? (key && ANDROID_KEYCODE_MAP[key]) ?? undefined;
+            virtualKeyCode ?? (key && WINDOWS_KEY_MAP[key]) ?? undefined;
 
           if (resolvedKeyCode == null) {
             throw new Error(
-              `For Android, provide either keyCode or key in [${ANDROID_KEYS_DESCRIPTION}].`
+              `Provide either key (one of: ${WINDOWS_KEYS_DESCRIPTION}), virtualKeyCode, or text.`
             );
           }
 
-          if (isAndroidUiautomator2DriverSession(driver)) {
-            await (driver as AndroidUiautomator2Driver).mobilePressKey(
-              resolvedKeyCode,
-              undefined,
-              undefined,
-              isLongPress ?? false
-            );
-          } else if (isRemoteDriverSession(driver)) {
-            await execute(driver, 'mobile: pressKey', {
-              keycode: resolvedKeyCode,
-              isLongPress: isLongPress ?? false,
-            });
-          } else {
-            throw new Error('Unsupported Android driver for press_key');
-          }
-        } else if (platform === PLATFORM.ios) {
-          const logicalKey = key ?? 'HOME';
-          const buttonName = IOS_BUTTON_MAP[logicalKey];
-
-          if (!buttonName) {
-            throw new Error(
-              `For iOS/tvOS, key must be one of ${IOS_BUTTONS_DESCRIPTION}.`
-            );
-          }
-
-          if (isXCUITestDriverSession(driver)) {
-            await (driver as XCUITestDriver).mobilePressButton(
-              buttonName as any
-            );
-          } else if (isRemoteDriverSession(driver)) {
-            await execute(driver, 'mobile: pressButton', {
-              name: buttonName,
-            });
-          } else {
-            throw new Error('Unsupported iOS/tvOS driver for press_key');
-          }
-        } else {
-          throw new Error(
-            `Unsupported platform: ${platform}. Only Android and iOS are supported.`
-          );
+          actions.push({ virtualKeyCode: resolvedKeyCode });
         }
 
+        // Release modifier keys
+        if (modifiers && modifiers.length > 0) {
+          for (const mod of [...modifiers].reverse()) {
+            const modCode = WINDOWS_KEY_MAP[mod.toUpperCase()];
+            if (modCode) {
+              actions.push({ virtualKeyCode: modCode, down: false });
+            }
+          }
+        }
+
+        await execute(driver, 'windows: keys', { actions });
+
+        const keyDesc = text
+          ? `text "${text}"`
+          : key
+            ? `"${key}"`
+            : `keyCode 0x${virtualKeyCode!.toString(16)}`;
+        const modDesc =
+          modifiers && modifiers.length > 0
+            ? ` with modifiers [${modifiers.join('+')}]`
+            : '';
+
         return textResult(
-          platform === PLATFORM.android
-            ? `Successfully pressed key${key ? ` "${key}"` : ''} on Android.`
-            : `Successfully pressed key${key ? ` "${key}"` : ''} on iOS/tvOS.`
+          `Successfully pressed ${keyDesc}${modDesc} on Windows.`
         );
       } catch (err: unknown) {
         return errorResult(
-          `Failed to press key${key ? ` "${key}"` : ''}. err: ${toolErrorMessage(err)}`
+          `Failed to press key. err: ${toolErrorMessage(err)}`
         );
       }
     },

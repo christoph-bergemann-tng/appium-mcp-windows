@@ -22,8 +22,7 @@ const schema = z.object({
     .record(z.string(), z.any())
     .optional()
     .describe(
-      'Required when action is update. Driver-specific keys (e.g. Android UiAutomator2: ' +
-        'waitForIdleTimeout, waitForSelectorTimeout, ignoreUnimportantViews; iOS XCUITest has its own set). ' +
+      'Required when action is update. Driver-specific settings keys. ' +
         'Use action=get first to inspect current values.'
     ),
   sessionId: z
@@ -64,8 +63,7 @@ export default function driverSettings(server: FastMCP): void {
     name: 'appium_driver_settings',
     description:
       'Read or update Appium driver session settings (e.g. idle timeouts, selector waits). ' +
-      'Use action=get to return JSON settings; action=update merges a map into the session. ' +
-      'Works for embedded UiAutomator2/XCUITest sessions and remote WebDriver clients that support Appium settings.',
+      'Use action=get to return JSON settings; action=update merges a map into the session.',
     parameters: schema,
     annotations: {
       readOnlyHint: false,

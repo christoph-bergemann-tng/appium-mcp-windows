@@ -4,8 +4,6 @@ const xpathSelect = XPath.select;
 
 import log from '../logger.js';
 import {
-  childNodesOf,
-  domToXML,
   findDOMNodeByPath,
   xmlToDOM,
   JSONElement,
@@ -30,18 +28,6 @@ const UNIQUE_XPATH_ATTRIBUTES = [
 // Attributes that we should recommend as a fallback but ideally only in conjunction with other
 // attributes
 const MAYBE_UNIQUE_XPATH_ATTRIBUTES = ['label', 'text', 'value'];
-
-const CHECKED_CLASS_CHAIN_ATTRIBUTES = ['name', 'label', 'value'];
-
-const CHECKED_PREDICATE_ATTRIBUTES = ['name', 'label', 'value', 'type'];
-
-// Map of element attributes to their UiAutomator syntax, ordered by (likely) decreasing uniqueness
-const CHECKED_UIAUTOMATOR_ATTRIBUTES: [string, string][] = [
-  ['resource-id', 'resourceId'],
-  ['text', 'text'],
-  ['content-desc', 'description'],
-  ['class', 'className'],
-];
 
 // Map of element attributes to their matching simple (optimal) locator strategies
 const SIMPLE_STRATEGY_MAPPINGS: [string, string][] = [
@@ -105,30 +91,8 @@ export function getComplexSuggestedLocators(
 ): Record<string, string> {
   const complexLocators: Record<string, string | null> = {};
   const domNode = findDOMNodeByPath(path, sourceDoc);
-  if (isNative) {
-    switch (automationName) {
-      case 'xcuitest':
-      case 'mac2': {
-        const optimalClassChain = getOptimalClassChain(sourceDoc, domNode);
-        complexLocators['-ios class chain'] = optimalClassChain
-          ? '**' + optimalClassChain
-          : null;
-        complexLocators['-ios predicate string'] = getOptimalPredicateString(
-          sourceDoc,
-          domNode
-        );
-        break;
-      }
-      case 'uiautomator2': {
-        complexLocators['-android uiautomator'] = getOptimalUiAutomatorSelector(
-          sourceDoc,
-          domNode,
-          path
-        );
-        break;
-      }
-    }
-  }
+  // For Windows, only xpath is used as a complex locator strategy.
+  // Simple strategies (accessibility id, id, class name) are handled separately.
   complexLocators.xpath = getOptimalXPath(sourceDoc, domNode);
 
   // Remove entries for locators where the optimal selector could not be found
@@ -160,34 +124,8 @@ export function getSuggestedLocators(
   // Combine all locators
   const allLocators = { ...simpleLocators, ...complexLocators };
 
-  // Define priority order based on platform preference
-  let priorityOrder: string[];
-
-  if (
-    isNative &&
-    (automationName === 'xcuitest' || automationName === 'mac2')
-  ) {
-    // iOS priority: Accessibility Id > Predicate > Class Chain > XPath > Class Name
-    priorityOrder = [
-      'id',
-      'accessibility id',
-      '-ios predicate string',
-      '-ios class chain',
-      'xpath',
-      'class name',
-    ];
-  } else if (isNative && automationName === 'uiautomator2') {
-    // Android priority: Accessibility Id > UiAutomator > XPath > Class Name
-    priorityOrder = [
-      'id',
-      'accessibility id',
-      'xpath',
-      '-android uiautomator',
-      'class name',
-    ];
-  } else {
-    priorityOrder = ['id', 'class name', 'xpath'];
-  }
+  // Windows priority: Accessibility Id (AutomationId) > Id (RuntimeId) > Class Name > XPath
+  const priorityOrder = ['accessibility id', 'id', 'class name', 'xpath'];
 
   // Sort locators by priority order, keeping only available ones
   const sortedLocators: [string, string][] = [];
@@ -417,237 +355,6 @@ export function getOptimalXPath(
     logLocatorError('XPath', error);
     return null;
   }
-}
-
-/**
- * Get an optimal class chain for a Node based on the getOptimalXPath method
- */
-export function getOptimalClassChain(
-  doc: XMLDocument,
-  domNode: XMLNode
-): string | null {
-  try {
-    // BASE CASE #1: If this isn't an element, we're above the root, return empty string
-    // Also return empty for 'XCUIElementTypeApplication', which cannot be found via class chain
-    if (
-      !domNode.nodeName ||
-      domNode.nodeType !== 1 ||
-      domNode.nodeName === 'XCUIElementTypeApplication'
-    ) {
-      return '';
-    }
-
-    // BASE CASE #2: If this node has a unique class chain based on attributes, return it
-    let classChain: string, othersWithAttr: XMLNode[];
-
-    for (const attrName of CHECKED_CLASS_CHAIN_ATTRIBUTES) {
-      const attrValue = (domNode as XMLElement).getAttribute?.(attrName);
-      if (_.isEmpty(attrValue)) {
-        continue;
-      }
-      const xpath = `//${domNode.nodeName || '*'}[@${attrName}="${attrValue}"]`;
-      classChain = `/${
-        domNode.nodeName || '*'
-      }[\`${attrName} == "${attrValue}"\`]`;
-
-      // If the XPath does not parse, move to the next unique attribute
-      try {
-        const result = xpathSelect(xpath, doc as any);
-        othersWithAttr = Array.isArray(result)
-          ? (result as unknown as XMLNode[])
-          : [];
-      } catch {
-        continue;
-      }
-
-      // If the attribute isn't actually unique, get its index too
-      if (othersWithAttr.length > 1) {
-        const index = othersWithAttr.indexOf(domNode);
-        classChain = `${classChain}[${index + 1}]`;
-      }
-      return classChain;
-    }
-
-    // BASE CASE #3: If this node has no unique attributes, repeat checks for its parent
-    // Get the relative xpath of this node using tagName
-    classChain = `/${domNode.nodeName}`;
-
-    // If this node has siblings of the same tagName, get the index of this node
-    if (domNode.parentNode) {
-      // Get the siblings
-      const childNodes = Array.prototype.slice
-        .call(domNode.parentNode.childNodes, 0)
-        .filter(
-          (childNode: XMLNode) =>
-            childNode.nodeType === 1 && childNode.nodeName === domNode.nodeName
-        );
-
-      // If there's more than one sibling, append the index
-      if (childNodes.length > 1) {
-        const index = childNodes.indexOf(domNode);
-        classChain += `[${index + 1}]`;
-      }
-    }
-
-    // Make a recursive call to this nodes parents and prepend it to this xpath
-    return getOptimalClassChain(doc, domNode.parentNode!) + classChain;
-  } catch (error) {
-    // If there's an unexpected exception, abort
-    logLocatorError('class chain', error);
-    return null;
-  }
-}
-
-/**
- * Get an optimal predicate string for a Node based on the getOptimalXPath method
- * Only works for a single element - no parent/child scope
- */
-export function getOptimalPredicateString(
-  doc: XMLDocument,
-  domNode: XMLNode
-): string | null {
-  try {
-    // BASE CASE #1: If this isn't an element, or we're above the root, return empty string
-    if (!domNode.nodeName || domNode.nodeType !== 1) {
-      return '';
-    }
-
-    // BASE CASE #2: Check all attributes and try to find the best way
-    const xpathAttributes: string[] = [];
-    const predicateString: string[] = [];
-    let othersWithAttr: XMLNode[];
-
-    for (const attrName of CHECKED_PREDICATE_ATTRIBUTES) {
-      const attrValue = (domNode as XMLElement).getAttribute?.(attrName);
-      if (_.isEmpty(attrValue)) {
-        continue;
-      }
-
-      xpathAttributes.push(`@${attrName}="${attrValue}"`);
-      const xpath = `//*[${xpathAttributes.join(' and ')}]`;
-      predicateString.push(`${attrName} == "${attrValue}"`);
-
-      // If the XPath does not parse, move to the next attribute
-      try {
-        const result = xpathSelect(xpath, doc as any);
-        othersWithAttr = Array.isArray(result)
-          ? (result as unknown as XMLNode[])
-          : [];
-      } catch {
-        continue;
-      }
-
-      // Return as soon as the accumulated attribute combination is unique
-      if (othersWithAttr.length === 1) {
-        return predicateString.join(' AND ');
-      }
-    }
-  } catch (error) {
-    // If there's an unexpected exception, abort
-    logLocatorError('predicate string', error);
-    return null;
-  }
-  return null;
-}
-
-/**
- * Get an optimal UiAutomator selector for a Node
- * Only works for elements inside the last direct child of the hierarchy (xpath: /hierarchy/*[last()] )
- */
-export function getOptimalUiAutomatorSelector(
-  doc: XMLDocument,
-  domNode: XMLNode,
-  path: string
-): string | null {
-  try {
-    // BASE CASE #1: If this isn't an element, or we're above the root, return empty string
-    if (!domNode.nodeName || domNode.nodeType !== 1) {
-      return '';
-    }
-
-    // UiAutomator can only find elements inside the last direct child of the hierarchy.
-    // hierarchy is the child of doc (which is <xml/>), so need to get the children of its child
-    // BASE CASE #2: If there is no hierarchy or its children, return null
-    const docChildren = childNodesOf(doc);
-    const hierarchyChildren = _.isEmpty(docChildren)
-      ? []
-      : childNodesOf(docChildren[0]);
-    if (_.isEmpty(hierarchyChildren)) {
-      return null;
-    }
-
-    // BASE CASE #3: If looking for an element that is not inside
-    // the last direct child of the hierarchy, return null
-    const lastHierarchyChildIndex = (hierarchyChildren.length - 1).toString();
-    const pathArray = path.split('.');
-    const requestedHierarchyChildIndex = pathArray[0];
-    if (requestedHierarchyChildIndex !== lastHierarchyChildIndex) {
-      return null;
-    }
-
-    // In order to use only the last direct child of the hierarchy as the new scope,
-    // need to recreate it as a Document (Node -> XML -> Document),
-    // then modify the path by changing the first index,
-    // and finally recreate the domNode, since it still references the original parent
-    const lastHierarchyChild =
-      hierarchyChildren[parseInt(lastHierarchyChildIndex, 10)];
-    const newXml = domToXML(lastHierarchyChild);
-    // wrap the new XML in a dummy tag which will have the node type Document
-    const newDoc = xmlToDOM(`<dummy>${newXml}</dummy>`);
-    pathArray[0] = '0';
-    const newPath = pathArray.join('.');
-    const newDomNode = findDOMNodeByPath(newPath, newDoc);
-
-    // BASE CASE #4: Check all attributes and try to find unique ones
-    let uiSelector: string,
-      othersWithAttr: XMLNode[],
-      othersWithAttrMinCount: number | undefined,
-      mostUniqueSelector: string | undefined;
-
-    for (const [attrName, attrTranslation] of CHECKED_UIAUTOMATOR_ATTRIBUTES) {
-      const attrValue = (newDomNode as XMLElement).getAttribute?.(attrName);
-      if (_.isEmpty(attrValue)) {
-        continue;
-      }
-
-      const xpath = `//${newDomNode.nodeName}[@${attrName}="${attrValue}"]`;
-      uiSelector = `new UiSelector().${attrTranslation}("${attrValue}")`;
-
-      // If the XPath does not parse, move to the next unique attribute
-      try {
-        const result = xpathSelect(xpath, newDoc as any);
-        othersWithAttr = Array.isArray(result)
-          ? (result as unknown as XMLNode[])
-          : [];
-      } catch {
-        continue;
-      }
-
-      // If the attribute is unique, return it, otherwise save it and add an index,
-      // but only if it returns the least number of elements
-      if (othersWithAttr.length === 1) {
-        return uiSelector;
-      } else if (
-        !othersWithAttrMinCount ||
-        othersWithAttr.length < othersWithAttrMinCount
-      ) {
-        othersWithAttrMinCount = othersWithAttr.length;
-        mostUniqueSelector = `${uiSelector}.instance(${othersWithAttr.indexOf(
-          newDomNode
-        )})`;
-      }
-    }
-
-    // BASE CASE #5: Did not find any unique attributes - use the 'most unique' selector
-    if (mostUniqueSelector) {
-      return mostUniqueSelector;
-    }
-  } catch (error) {
-    // If there's an unexpected exception, abort
-    logLocatorError('uiautomator selector', error);
-    return null;
-  }
-  return null;
 }
 
 function logLocatorError(strategy: string, error: any): void {

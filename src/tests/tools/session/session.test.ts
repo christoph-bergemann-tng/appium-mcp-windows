@@ -2,31 +2,10 @@ import { describe, test, expect, jest } from '@jest/globals';
 
 // ── module mocks ──────────────────────────────────────────────────────────────
 
-jest.unstable_mockModule('../../../tools/session/select-device', () => ({
-  getSelectedDevice: () => 'device-udid',
-  getSelectedDeviceType: () => 'simulator',
-  getSelectedDeviceInfo: () => ({ name: 'iPhone 12', platform: '16.0' }),
-  clearSelectedDevice: () => {},
-}));
-
-jest.unstable_mockModule('../../../devicemanager/ios-manager', () => ({
-  IOSManager: {
-    getInstance: () => ({
-      getDevicesByType: async (_t: any) => [{ udid: 'u1' }],
-    }),
-  },
-}));
-
 jest.unstable_mockModule('../../../logger', () => ({
   default: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
 }));
 
-jest.unstable_mockModule('appium-uiautomator2-driver', () => ({
-  AndroidUiautomator2Driver: class {},
-}));
-jest.unstable_mockModule('appium-xcuitest-driver', () => ({
-  XCUITestDriver: class {},
-}));
 jest.unstable_mockModule('webdriver', () => ({
   default: { newSession: async () => ({ sessionId: 'remote-session-id' }) },
 }));
@@ -39,7 +18,7 @@ jest.unstable_mockModule('../../../session-store', () => ({
   safeDeleteSession: jest.fn(),
   setSession: jest.fn(),
   getPlatformName: jest.fn(),
-  PLATFORM: { ios: 'iOS', android: 'Android' },
+  PLATFORM: { windows: 'Windows' },
 }));
 
 jest.unstable_mockModule('../../../ui/mcp-ui-utils', () => ({
@@ -72,12 +51,8 @@ const mockSafeDeleteSession = safeDeleteSession as jest.MockedFunction<
   typeof safeDeleteSession
 >;
 
-const {
-  buildAndroidCapabilities,
-  buildIOSCapabilities,
-  getPortFromUrl,
-  validateRemoteServerUrl,
-} = await import('../../../tools/session/create-session.js');
+const { buildWindowsCapabilities, getPortFromUrl, validateRemoteServerUrl } =
+  await import('../../../tools/session/create-session.js');
 
 // ── tool helper ───────────────────────────────────────────────────────────────
 
@@ -110,15 +85,15 @@ describe('appium_session_management tool', () => {
         {
           sessionId: 'abc123',
           isActive: true,
-          platform: 'Android',
-          automationName: 'UiAutomator2',
-          deviceName: 'Pixel 6',
+          platform: 'Windows',
+          automationName: 'Windows',
+          deviceName: 'WindowsPC',
           currentContext: 'NATIVE_APP',
         },
       ] as any);
       mockGetSessionId.mockReturnValue('abc123');
       mockGetDriver.mockReturnValue({
-        constructor: { name: 'AndroidDriver' },
+        constructor: { name: 'Client' },
       } as any);
 
       const result = await tool.execute({ action: 'list' }, undefined);
@@ -197,50 +172,25 @@ describe('appium_session_management tool', () => {
 
 // ── capability builder tests ──────────────────────────────────────────────────
 
-describe('buildAndroidCapabilities', () => {
-  test('includes udid for local server and removes empty values', () => {
-    const caps = buildAndroidCapabilities(
-      { 'appium:app': '/path/app.apk' },
-      { 'appium:deviceName': '' },
-      false
+describe('buildWindowsCapabilities', () => {
+  test('includes default Windows caps and merges config caps', () => {
+    const caps = buildWindowsCapabilities(
+      { 'appium:app': 'C:\\Program Files\\MyApp\\app.exe' },
+      undefined
     );
-    expect(caps.platformName).toBe('Android');
-    expect(caps['appium:app']).toBe('/path/app.apk');
-    expect(caps['appium:udid']).toBe('device-udid');
+    expect(caps.platformName).toBe('Windows');
+    expect(caps['appium:automationName']).toBe('Windows');
+    expect(caps['appium:app']).toBe('C:\\Program Files\\MyApp\\app.exe');
+  });
+
+  test('merges custom caps and removes empty values', () => {
+    const caps = buildWindowsCapabilities(
+      { 'appium:app': 'Root' },
+      { 'appium:deviceName': '', 'appium:appTopLevelWindow': '0x12345' }
+    );
+    expect(caps.platformName).toBe('Windows');
+    expect(caps['appium:appTopLevelWindow']).toBe('0x12345');
     expect(caps).not.toHaveProperty('appium:deviceName');
-    expect(caps['appium:settings[actionAcknowledgmentTimeout]']).toBe(0);
-    expect(caps['appium:settings[waitForIdleTimeout]']).toBe(0);
-    expect(caps['appium:settings[waitForSelectorTimeout]']).toBe(0);
-  });
-
-  test('does not include udid for remote server', () => {
-    const caps = buildAndroidCapabilities({}, undefined, true);
-    expect(caps.platformName).toBe('Android');
-    expect(caps).not.toHaveProperty('appium:udid');
-  });
-});
-
-describe('buildIOSCapabilities', () => {
-  test('uses selected device info for local simulator', async () => {
-    const caps = await buildIOSCapabilities(
-      { 'custom:cap': 'value' },
-      { 'appium:bundleId': 'com.example.app' },
-      false
-    );
-    expect(caps.platformName).toBe('iOS');
-    expect(caps['appium:deviceName']).toBe('iPhone 12');
-    expect(caps['appium:platformVersion']).toBe('16.0');
-    expect(caps['appium:usePrebuiltWDA']).toBe(true);
-    expect(caps['appium:wdaStartupRetries']).toBe(4);
-    expect(caps['custom:cap']).toBe('value');
-    expect(caps['appium:bundleId']).toBe('com.example.app');
-  });
-
-  test('falls back to defaults for remote server', async () => {
-    const caps = await buildIOSCapabilities({}, undefined, true);
-    expect(caps.platformName).toBe('iOS');
-    expect(caps['appium:deviceName']).toBe('iPhone Simulator');
-    expect(caps).not.toHaveProperty('appium:udid');
   });
 });
 

@@ -1,8 +1,6 @@
 import type { ContentResult } from 'fastmcp';
 import type { DriverInstance } from '../../../session-store.js';
-import { getPlatformName, PLATFORM } from '../../../session-store.js';
 import {
-  execute,
   getElementRect,
   getWindowRect,
   performActions,
@@ -70,39 +68,25 @@ export async function performVerticalScroll(
     options.distance
   );
 
-  if (getPlatformName(driver) === PLATFORM.android) {
-    await performActions(driver, [
-      {
-        type: 'pointer',
-        id: 'finger1',
-        parameters: { pointerType: 'touch' },
-        actions: [
-          { type: 'pointerMove', duration: 0, x: startX, y: startY },
-          { type: 'pointerDown', button: 0 },
-          { type: 'pause', duration: SCROLL_INITIAL_PAUSE_MS },
-          {
-            type: 'pointerMove',
-            duration: VERTICAL_SCROLL_MOVE_MS,
-            x: startX,
-            y: endY,
-          },
-          { type: 'pointerUp', button: 0 },
-        ],
-      },
-    ]);
-  } else if (getPlatformName(driver) === PLATFORM.ios) {
-    await execute(driver, 'mobile: scroll', {
-      direction: options.direction,
-      startX,
-      startY,
-      endX: startX,
-      endY,
-    });
-  } else {
-    throw new Error(
-      `Unsupported platform: ${getPlatformName(driver)}. Only Android and iOS are supported.`
-    );
-  }
+  await performActions(driver, [
+    {
+      type: 'pointer',
+      id: 'finger1',
+      parameters: { pointerType: 'touch' },
+      actions: [
+        { type: 'pointerMove', duration: 0, x: startX, y: startY },
+        { type: 'pointerDown', button: 0 },
+        { type: 'pause', duration: SCROLL_INITIAL_PAUSE_MS },
+        {
+          type: 'pointerMove',
+          duration: VERTICAL_SCROLL_MOVE_MS,
+          x: startX,
+          y: endY,
+        },
+        { type: 'pointerUp', button: 0 },
+      ],
+    },
+  ]);
 }
 
 const SWIPE_SPEED_PROFILES = {
@@ -218,19 +202,8 @@ export async function handleScroll(
     }
     const coords = coordsResult;
     const duration = args.duration ?? SCROLL_DURATION_MS;
-    const platform = getPlatformName(driver);
 
-    if (platform === PLATFORM.ios && args.direction && !args.elementUUID) {
-      await execute(driver, 'mobile: scroll', {
-        direction: args.direction,
-        startX: coords.startX,
-        startY: coords.startY,
-        endX: coords.endX,
-        endY: coords.endY,
-      });
-    } else {
-      await performW3CDrag(driver, coords, duration, SCROLL_INITIAL_PAUSE_MS);
-    }
+    await performW3CDrag(driver, coords, duration, SCROLL_INITIAL_PAUSE_MS);
 
     return textResult(
       args.direction
@@ -256,33 +229,8 @@ export async function handleSwipe(
     const profile = SWIPE_SPEED_PROFILES[speed];
     const duration = args.duration ?? profile.duration;
     const initialPause = profile.initialPause;
-    const platform = getPlatformName(driver);
 
-    // speed=fast preserves raw-velocity behavior (pull-to-refresh etc.) — skip iOS native paths.
-    if (
-      platform === PLATFORM.ios &&
-      args.direction &&
-      !args.elementUUID &&
-      speed !== 'fast'
-    ) {
-      try {
-        await execute(driver, 'mobile: swipe', { direction: args.direction });
-      } catch {
-        try {
-          await execute(driver, 'mobile: dragFromToForDuration', {
-            fromX: coords.startX,
-            fromY: coords.startY,
-            toX: coords.endX,
-            toY: coords.endY,
-            duration: duration / 1000,
-          });
-        } catch {
-          await performW3CDrag(driver, coords, duration, initialPause);
-        }
-      }
-    } else {
-      await performW3CDrag(driver, coords, duration, initialPause);
-    }
+    await performW3CDrag(driver, coords, duration, initialPause);
 
     return textResult(
       args.direction

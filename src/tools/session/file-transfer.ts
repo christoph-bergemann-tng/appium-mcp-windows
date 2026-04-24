@@ -1,6 +1,5 @@
 import type { ContentResult, FastMCP } from 'fastmcp';
 import { z } from 'zod';
-import { getPlatformName, PLATFORM } from '../../session-store.js';
 import { execute } from '../../command.js';
 import {
   resolveDriver,
@@ -9,41 +8,22 @@ import {
   toolErrorMessage,
 } from '../tool-response.js';
 
-/**
- * Normalize the return value of mobile: pullFile (driver may return a string
- * or a wrapped value depending on client/driver).
- */
-function normalizePullResult(result: unknown): string {
-  if (typeof result === 'string') {
-    return result;
-  }
-  if (
-    result &&
-    typeof result === 'object' &&
-    'value' in result &&
-    typeof (result as { value: unknown }).value === 'string'
-  ) {
-    return (result as { value: string }).value;
-  }
-  return String(result ?? '');
-}
-
 const remotePathDescription =
-  'Path to the file on the device. ' +
-  'Android (UiAutomator2): use an absolute path (e.g. /data/local/tmp/foo.txt or /sdcard/Download/foo.txt). ' +
-  'iOS (XCUITest): use the formats described in the Appium XCUITest file transfer guide ' +
-  '(e.g. @com.example.app:documents/file.txt or simulator-relative paths).';
+  'Path to the file on the Windows system. ' +
+  'Use absolute paths (e.g. C:\\Users\\user\\Documents\\file.txt). ' +
+  'Environment variables like %USERPROFILE%, %APPDATA%, %TEMP% may be expanded by the driver. ' +
+  'Note: File operations require the "modify_fs" insecure feature to be enabled on the Appium server.';
 
 export default function fileTransfer(server: FastMCP): void {
   const schema = z.object({
     action: z
-      .enum(['push', 'pull'])
-      .describe('push uploads a file to device; pull downloads from device.'),
+      .enum(['delete_file', 'delete_folder'])
+      .describe(
+        'delete_file: Delete a file from the Windows filesystem. ' +
+          'delete_folder: Delete a folder from the Windows filesystem. ' +
+          'Note: These operations require the Appium server to have "modify_fs" in its insecure features list.'
+      ),
     remotePath: z.string().min(1).describe(remotePathDescription),
-    payloadBase64: z
-      .string()
-      .optional()
-      .describe('Required when action=push. Ignored when action=pull.'),
     sessionId: z
       .string()
       .optional()
@@ -51,9 +31,10 @@ export default function fileTransfer(server: FastMCP): void {
   });
 
   server.addTool({
-    name: 'appium_mobile_file',
+    name: 'appium_file',
     description:
-      'Push or pull a file using Appium mobile extensions. action=push uses payloadBase64, action=pull returns contentBase64.',
+      'Manage files on the Windows filesystem via the Appium Windows driver. ' +
+      'Supports deleting files and folders. Requires "modify_fs" insecure feature on the server.',
     parameters: schema,
     annotations: {
       readOnlyHint: false,
@@ -70,57 +51,21 @@ export default function fileTransfer(server: FastMCP): void {
       const { driver } = resolved;
 
       try {
-        const platform = getPlatformName(driver);
-
-        if (args.action === 'push') {
-          if (!args.payloadBase64) {
-            throw new Error('payloadBase64 is required when action is push');
-          }
-
-          if (platform === PLATFORM.android) {
-            await execute(driver, 'mobile: pushFile', {
-              path: args.remotePath,
-              data: args.payloadBase64,
-            });
-          } else if (platform === PLATFORM.ios) {
-            await execute(driver, 'mobile: pushFile', {
-              remotePath: args.remotePath,
-              payload: args.payloadBase64,
-            });
-          } else {
-            throw new Error(
-              `Unsupported platform: ${platform}. Only Android and iOS are supported.`
-            );
-          }
-
-          return textResult(
-            `Successfully pushed file to device path: ${args.remotePath}`
-          );
-        }
-
-        let raw: unknown;
-        if (platform === PLATFORM.android) {
-          raw = await execute(driver, 'mobile: pullFile', {
-            path: args.remotePath,
-          });
-        } else if (platform === PLATFORM.ios) {
-          raw = await execute(driver, 'mobile: pullFile', {
+        if (args.action === 'delete_file') {
+          await execute(driver, 'windows: deleteFile', {
             remotePath: args.remotePath,
           });
-        } else {
-          throw new Error(
-            `Unsupported platform: ${platform}. Only Android and iOS are supported.`
-          );
+          return textResult(`Successfully deleted file: ${args.remotePath}`);
         }
 
-        const base64 = normalizePullResult(raw);
-        return textResult(
-          JSON.stringify({
+        if (args.action === 'delete_folder') {
+          await execute(driver, 'windows: deleteFolder', {
             remotePath: args.remotePath,
-            platform,
-            contentBase64: base64,
-          })
-        );
+          });
+          return textResult(`Successfully deleted folder: ${args.remotePath}`);
+        }
+
+        return errorResult(`Unknown action: ${args.action}`);
       } catch (err: unknown) {
         return errorResult(
           `Failed file action ${args.action}. err: ${toolErrorMessage(err)}`

@@ -9,23 +9,15 @@ import {
 } from '../tool-response.js';
 
 /**
- * Register clipboard read/write tools.
+ * Register clipboard read/write tools for Windows.
  *
- * - appium_get_clipboard: reads the current clipboard content as plain text
- * - appium_set_clipboard: writes plain text to the clipboard
- *
- * Both tools rely on the `mobile: getClipboard` / `mobile: setClipboard`
- * Appium execute commands and work on Android, iOS, and remote WebDriver
- * sessions.
+ * Uses the Windows driver's windows: getClipboard / windows: setClipboard commands.
  */
 export default function clipboard(server: FastMCP): void {
-  // ─── Get Clipboard ────────────────────────────────────────────────────────
-
   server.addTool({
-    name: 'appium_mobile_get_clipboard',
+    name: 'appium_get_clipboard',
     description:
-      'Get the current clipboard content as plain text from the device. ' +
-      'Works on Android (UiAutomator2) and iOS (XCUITest). ' +
+      'Get the current Windows clipboard content as plain text. ' +
       'Returns an empty string if the clipboard is empty.',
     parameters: z.object({
       sessionId: z
@@ -61,12 +53,10 @@ export default function clipboard(server: FastMCP): void {
     },
   });
 
-  // ─── Set Clipboard ────────────────────────────────────────────────────────
-
   const setClipboardSchema = z.object({
     content: z
       .string()
-      .describe('The plain text content to write to the device clipboard'),
+      .describe('The plain text content to write to the Windows clipboard'),
     sessionId: z
       .string()
       .optional()
@@ -74,12 +64,10 @@ export default function clipboard(server: FastMCP): void {
   });
 
   server.addTool({
-    name: 'appium_mobile_set_clipboard',
+    name: 'appium_set_clipboard',
     description:
-      'Set the device clipboard to the provided plain text. ' +
-      'Works on Android (UiAutomator2) and iOS (XCUITest). ' +
-      'Useful for pre-filling clipboard content before testing paste operations, ' +
-      'or for injecting long strings without typing them character by character.',
+      'Set the Windows clipboard to the provided plain text. ' +
+      'Useful for pre-filling clipboard content before testing paste operations.',
     parameters: setClipboardSchema,
     annotations: {
       readOnlyHint: false,

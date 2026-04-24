@@ -26,9 +26,7 @@ export const LOCATOR_STRATEGIES = [
   'class name',
   'accessibility id',
   'css selector',
-  '-android uiautomator',
-  '-ios predicate string',
-  '-ios class chain',
+  'tag name',
 ] as const;
 
 export const gestureSchema = z.object({

@@ -1,9 +1,7 @@
 import type { ContentResult } from 'fastmcp';
 import type { DriverInstance } from '../../../session-store.js';
-import { getPlatformName, PLATFORM } from '../../../session-store.js';
 import {
   elementClick,
-  execute,
   getElementRect,
   performActions,
 } from '../../../command.js';
@@ -110,16 +108,6 @@ export async function handleDoubleTap(
     let y: number;
 
     if (args.elementUUID) {
-      const platform = getPlatformName(driver);
-      if (platform === PLATFORM.ios) {
-        await execute(driver, 'mobile: doubleTap', {
-          elementId: args.elementUUID,
-        });
-        return textResultWithPrimaryElementId(
-          args.elementUUID,
-          `Successfully double tapped element ${args.elementUUID}.`
-        );
-      }
       const coords = await resolveCoordsFromElement(driver, args.elementUUID);
       x = coords.x;
       y = coords.y;
@@ -173,21 +161,6 @@ export async function handleLongPress(
     let y: number;
 
     if (args.elementUUID) {
-      const platform = getPlatformName(driver);
-      if (platform === PLATFORM.ios) {
-        try {
-          await execute(driver, 'mobile: touchAndHold', {
-            elementId: args.elementUUID,
-            duration: duration / 1000,
-          });
-          return textResultWithPrimaryElementId(
-            args.elementUUID,
-            `Successfully long pressed element ${args.elementUUID} for ${duration}ms.`
-          );
-        } catch {
-          // fall through to W3C Actions fallback
-        }
-      }
       const coords = await resolveCoordsFromElement(driver, args.elementUUID);
       x = coords.x;
       y = coords.y;

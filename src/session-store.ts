@@ -1,13 +1,8 @@
-import { AndroidUiautomator2Driver } from 'appium-uiautomator2-driver';
-import { XCUITestDriver } from 'appium-xcuitest-driver';
 import type { Client } from 'webdriver';
 import log from './logger.js';
 
-// Type aliases for driver variants used throughout the project.
-export type DriverInstance =
-  | Client
-  | AndroidUiautomator2Driver
-  | XCUITestDriver;
+// With Windows-only support via remote Appium server, we only use the WebDriver Client.
+export type DriverInstance = Client;
 export type NullableDriverInstance = DriverInstance | null;
 export type SessionCapabilities = Record<string, any>;
 
@@ -36,61 +31,14 @@ const sessions = new Map<string, SessionInfo>();
 let activeSessionId: string | null = null;
 
 export const PLATFORM = {
-  android: 'Android',
-  ios: 'iOS',
+  windows: 'Windows',
 };
 
 /**
- * Determine whether the provided driver represents a remote Appium session
- * (i.e. a `Client` obtained via `WebDriver.newSession`) rather than an
- * in-process `AndroidUiautomator2Driver` or `XCUITestDriver`.
- *
- * @param driver - The driver instance to inspect.
- * @returns `true` if `driver` is non-null and not an embedded Appium driver.
+ * All sessions are remote (WebDriver Client) in the Windows-only configuration.
  */
 export function isRemoteDriverSession(driver: NullableDriverInstance): boolean {
-  if (driver) {
-    return (
-      !(driver instanceof AndroidUiautomator2Driver) &&
-      !(driver instanceof XCUITestDriver)
-    );
-  }
-  return false;
-}
-
-/**
- * Type-guard that asserts the provided driver is an Android UiAutomator2 driver.
- *
- * Performs a runtime `instanceof` check. When this function returns `true`,
- * TypeScript will narrow the variable's type to `AndroidUiautomator2Driver`.
- * Use this helper to safely call Android-specific driver methods without
- * casting.
- *
- * @param driver - The driver instance to test (may be a `Client`,
- *   `AndroidUiautomator2Driver`, `XCUITestDriver`, or `null`).
- * @returns `true` if `driver` is an `AndroidUiautomator2Driver`.
- */
-export function isAndroidUiautomator2DriverSession(
-  driver: NullableDriverInstance
-): driver is AndroidUiautomator2Driver {
-  return driver instanceof AndroidUiautomator2Driver;
-}
-
-/**
- * Type-guard that asserts the provided driver is an XCUITest (iOS) driver.
- *
- * Performs a runtime `instanceof` check and narrows the type to
- * `XCUITestDriver` when true. This lets callers invoke iOS-specific driver
- * APIs without explicit casts.
- *
- * @param driver - The driver instance to test (may be a `Client`,
- *   `AndroidUiautomator2Driver`, `XCUITestDriver`, or `null`).
- * @returns `true` if `driver` is an `XCUITestDriver`.
- */
-export function isXCUITestDriverSession(
-  driver: NullableDriverInstance
-): driver is XCUITestDriver {
-  return driver instanceof XCUITestDriver;
+  return driver !== null;
 }
 
 export function setSession(
@@ -285,26 +233,14 @@ export async function safeDeleteAllSessions(): Promise<number> {
   return deletedCount;
 }
 
-export const getPlatformName = (driver: any): string => {
-  if (driver instanceof AndroidUiautomator2Driver) {
-    return PLATFORM.android;
-  }
-  if (driver instanceof XCUITestDriver) {
-    return PLATFORM.ios;
-  }
-
-  const client = driver as Client;
-  if (client.isAndroid) {
-    return PLATFORM.android;
-  }
-  if (client.isIOS) {
-    return PLATFORM.ios;
-  }
-
+export const getPlatformName = (_driver: any): string => {
+  // In Windows-only mode, we always return Windows.
+  // For remote sessions, also check the stored metadata.
+  const client = _driver as Client;
   const session = listSessions().find((s) => s.sessionId === client.sessionId);
   if (session && session.platform) {
     return session.platform;
   }
 
-  throw new Error('Unknown driver type');
+  return PLATFORM.windows;
 };

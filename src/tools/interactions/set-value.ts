@@ -21,7 +21,7 @@ export default function setValue(server: FastMCP): void {
         .describe(
           'When true, type text via the W3C Actions API (performActions) instead of ' +
             'the driver-specific setValue. No elementUUID needed — key events are sent ' +
-            'to whatever element currently has focus. Works on both Android and iOS.'
+            'to whatever element currently has focus.'
         ),
       sessionId: z
         .string()

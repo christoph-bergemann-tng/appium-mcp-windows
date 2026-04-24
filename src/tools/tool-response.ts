@@ -82,8 +82,7 @@ export function resolveDriver(sessionId?: string): DriverOrError {
 }
 
 /**
- * Returns a standard error result for platform-mismatch cases
- * (e.g. shake is iOS-only, open-notifications is Android-only).
+ * Returns a standard error result for platform-mismatch cases.
  */
 export function platformMismatch(
   action: string,

@@ -57,41 +57,40 @@ function matchesAttributeFilters(
 }
 
 /**
- * Determines if an element is interactable/fetchable based on platform
+ * Determines if an element is interactable/fetchable.
+ * For Windows native apps, interactable elements are identified by their
+ * LocalizedControlType (tag name) or UIA properties like IsEnabled/IsKeyboardFocusable.
  */
 function isInteractableElement(
   element: JSONElement,
-  isNative: boolean,
-  automationName: string
+  _isNative: boolean,
+  _automationName: string
 ): boolean {
-  const interactableTags =
-    isNative && automationName === 'uiautomator2'
-      ? [
-          'EditText',
-          'Button',
-          'ImageButton',
-          'CheckBox',
-          'RadioButton',
-          'Switch',
-          'ToggleButton',
-          'TextView',
-        ]
-      : [
-          'XCUIElementTypeTextField',
-          'XCUIElementTypeSecureTextField',
-          'XCUIElementTypeButton',
-          'XCUIElementTypeImage',
-          'XCUIElementTypeSwitch',
-          'XCUIElementTypeStaticText',
-          'XCUIElementTypeTextView',
-          'XCUIElementTypeCell',
-          'XCUIElementTypeLink',
-        ];
+  // Common Windows UIA control types that are typically interactable
+  const interactableTags = [
+    'Button',
+    'CheckBox',
+    'ComboBox',
+    'Edit',
+    'Hyperlink',
+    'ListItem',
+    'MenuItem',
+    'RadioButton',
+    'Slider',
+    'Spinner',
+    'SplitButton',
+    'TabItem',
+    'Text',
+    'ToggleButton',
+    'TreeItem',
+  ];
 
   return (
     interactableTags.some((tag) => element.tagName.includes(tag)) ||
     element.attributes?.clickable === 'true' ||
-    element.attributes?.focusable === 'true'
+    element.attributes?.focusable === 'true' ||
+    element.attributes?.IsEnabled === 'true' ||
+    element.attributes?.IsKeyboardFocusable === 'true'
   );
 }
 

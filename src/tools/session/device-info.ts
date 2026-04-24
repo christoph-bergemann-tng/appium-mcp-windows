@@ -1,8 +1,5 @@
 import type { ContentResult, FastMCP } from 'fastmcp';
 import { z } from 'zod';
-import { getPlatformName, PLATFORM } from '../../session-store.js';
-import { execute } from '../../command.js';
-import { BatteryState } from 'appium-xcuitest-driver/build/lib/commands/enum.js';
 import {
   resolveDriver,
   textResult,
@@ -10,50 +7,13 @@ import {
   toolErrorMessage,
 } from '../tool-response.js';
 
-// iOS: maps UIDeviceBatteryState values to human-readable strings
-// @see https://github.com/appium/appium-xcuitest-driver/blob/5bdad71/lib/commands/enum.ts#L91
-const IOS_BATTERY_STATES: Record<number, string> = {
-  [BatteryState.UIDeviceBatteryStateUnknown]: 'unknown',
-  [BatteryState.UIDeviceBatteryStateUnplugged]: 'unplugged',
-  [BatteryState.UIDeviceBatteryStateCharging]: 'charging',
-  [BatteryState.UIDeviceBatteryStateFull]: 'full',
-};
-
-// Android: state matches BatteryManager constants
-const ANDROID_BATTERY_STATES: Record<number, string> = {
-  1: 'unknown',
-  2: 'charging',
-  3: 'discharging',
-  4: 'not charging',
-  5: 'full',
-};
-
-function formatBatteryInfo(
-  platform: string,
-  raw: { level?: number; state?: number }
-): Record<string, string> {
-  const levelPercent = Math.round((raw.level ?? 0) * 100);
-  const states =
-    platform === PLATFORM.ios ? IOS_BATTERY_STATES : ANDROID_BATTERY_STATES;
-  return {
-    platform: platform === PLATFORM.ios ? 'iOS' : 'Android',
-    level: `${levelPercent}%`,
-    state: states[raw.state ?? -1] ?? 'unknown',
-  };
-}
-
 export default function deviceInfo(server: FastMCP): void {
   const schema = z.object({
     action: z
-      .enum(['info', 'battery', 'time'])
+      .enum(['info', 'windows'])
       .describe(
-        'Action to perform: "info" returns device model/OS/locale/etc., "battery" returns battery level and charging state, "time" returns the current device time.'
-      ),
-    format: z
-      .string()
-      .optional()
-      .describe(
-        'Only used when action is "time". moment.js format string for the returned time. Defaults to ISO 8601 (YYYY-MM-DDTHH:mm:ssZ).'
+        'Action to perform: "info" returns available session information, ' +
+          '"windows" lists all window handles available in the current session.'
       ),
     sessionId: z
       .string()
@@ -62,9 +22,10 @@ export default function deviceInfo(server: FastMCP): void {
   });
 
   server.addTool({
-    name: 'appium_mobile_device_info',
+    name: 'appium_device_info',
     description:
-      'Get device information, battery status, or current device time in a single call. Use the "action" parameter to select which data to retrieve. Works on both iOS and Android.',
+      'Get information about the current session or list available windows. ' +
+      'Use action=info to get session details, action=windows to list window handles.',
     parameters: schema,
     annotations: {
       readOnlyHint: true,
@@ -79,39 +40,34 @@ export default function deviceInfo(server: FastMCP): void {
 
       if (args.action === 'info') {
         try {
-          const result = await execute(driver, 'mobile: deviceInfo', {});
-          return textResult(JSON.stringify(result, null, 2));
+          // Return session capabilities and status
+          const capabilities = await driver.getSession();
+          return textResult(JSON.stringify(capabilities, null, 2));
         } catch (err: unknown) {
           return errorResult(
-            `Failed to get device info: ${toolErrorMessage(err)}`
+            `Failed to get session info: ${toolErrorMessage(err)}`
           );
         }
       }
 
-      if (args.action === 'battery') {
+      if (args.action === 'windows') {
         try {
-          const platform = getPlatformName(driver);
-          const raw = await execute(driver, 'mobile: batteryInfo', {});
-          const formatted = formatBatteryInfo(platform, raw);
-          return textResult(JSON.stringify(formatted, null, 2));
-        } catch (err: unknown) {
-          return errorResult(
-            `Failed to get battery info: ${toolErrorMessage(err)}`
+          const handles = await driver.getWindowHandles();
+          const current = await driver.getWindowHandle();
+          return textResult(
+            JSON.stringify(
+              {
+                currentWindow: current,
+                allWindows: handles,
+                totalWindows: handles.length,
+              },
+              null,
+              2
+            )
           );
-        }
-      }
-
-      if (args.action === 'time') {
-        try {
-          const params: Record<string, unknown> = {};
-          if (args.format != null) {
-            params.format = args.format;
-          }
-          const time = await execute(driver, 'mobile: getDeviceTime', params);
-          return textResult(String(time));
         } catch (err: unknown) {
           return errorResult(
-            `Failed to get device time: ${toolErrorMessage(err)}`
+            `Failed to list windows: ${toolErrorMessage(err)}`
           );
         }
       }

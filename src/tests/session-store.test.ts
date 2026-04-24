@@ -1,19 +1,5 @@
 import { describe, test, expect, jest, afterEach } from '@jest/globals';
 
-// Mock heavy native driver packages so the module can be imported without
-// native dependencies installed in the test environment.
-await jest.unstable_mockModule('appium-uiautomator2-driver', () => ({
-  AndroidUiautomator2Driver: class MockAndroidUiautomator2Driver {
-    async deleteSession() {}
-  },
-}));
-
-await jest.unstable_mockModule('appium-xcuitest-driver', () => ({
-  XCUITestDriver: class MockXCUITestDriver {
-    async deleteSession() {}
-  },
-}));
-
 await jest.unstable_mockModule('../logger', () => ({
   default: {
     debug: jest.fn(),
@@ -25,8 +11,6 @@ await jest.unstable_mockModule('../logger', () => ({
 
 const {
   isRemoteDriverSession,
-  isAndroidUiautomator2DriverSession,
-  isXCUITestDriverSession,
   setSession,
   getDriver,
   getSessionId,
@@ -41,10 +25,6 @@ const {
   getPlatformName,
   PLATFORM,
 } = await import('../session-store.js');
-
-const { AndroidUiautomator2Driver } =
-  await import('appium-uiautomator2-driver');
-const { XCUITestDriver } = await import('appium-xcuitest-driver');
 
 // Shared mock driver factory with a controllable deleteSession.
 function makeMockDriver(deleteSessionImpl?: () => Promise<void>) {
@@ -64,65 +44,9 @@ describe('isRemoteDriverSession', () => {
     expect(isRemoteDriverSession(null)).toBe(false);
   });
 
-  test('returns false for AndroidUiautomator2Driver instance', () => {
-    const driver = new (AndroidUiautomator2Driver as any)();
-    expect(isRemoteDriverSession(driver)).toBe(false);
-  });
-
-  test('returns false for XCUITestDriver instance', () => {
-    const driver = new (XCUITestDriver as any)();
-    expect(isRemoteDriverSession(driver)).toBe(false);
-  });
-
   test('returns true for a plain remote client object', () => {
     const remoteClient = {} as any;
     expect(isRemoteDriverSession(remoteClient)).toBe(true);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// isAndroidUiautomator2DriverSession
-// ---------------------------------------------------------------------------
-describe('isAndroidUiautomator2DriverSession', () => {
-  test('returns false for null driver', () => {
-    expect(isAndroidUiautomator2DriverSession(null)).toBe(false);
-  });
-
-  test('returns true for AndroidUiautomator2Driver instance', () => {
-    const driver = new (AndroidUiautomator2Driver as any)();
-    expect(isAndroidUiautomator2DriverSession(driver)).toBe(true);
-  });
-
-  test('returns false for XCUITestDriver instance', () => {
-    const driver = new (XCUITestDriver as any)();
-    expect(isAndroidUiautomator2DriverSession(driver)).toBe(false);
-  });
-
-  test('returns false for remote client object', () => {
-    expect(isAndroidUiautomator2DriverSession({} as any)).toBe(false);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// isXCUITestDriverSession
-// ---------------------------------------------------------------------------
-describe('isXCUITestDriverSession', () => {
-  test('returns false for null driver', () => {
-    expect(isXCUITestDriverSession(null)).toBe(false);
-  });
-
-  test('returns true for XCUITestDriver instance', () => {
-    const driver = new (XCUITestDriver as any)();
-    expect(isXCUITestDriverSession(driver)).toBe(true);
-  });
-
-  test('returns false for AndroidUiautomator2Driver instance', () => {
-    const driver = new (AndroidUiautomator2Driver as any)();
-    expect(isXCUITestDriverSession(driver)).toBe(false);
-  });
-
-  test('returns false for remote client object', () => {
-    expect(isXCUITestDriverSession({} as any)).toBe(false);
   });
 });
 
@@ -165,26 +89,26 @@ describe('setSession', () => {
   test('extracts platform metadata from capabilities', () => {
     const driver = makeMockDriver();
     setSession(driver, 'session-meta', {
-      platformName: 'Android',
-      'appium:automationName': 'UiAutomator2',
-      'appium:deviceName': 'Pixel 5',
+      platformName: 'Windows',
+      'appium:automationName': 'Windows',
+      'appium:deviceName': 'WindowsPC',
     });
     const sessions = listSessions();
     const session = sessions.find((s) => s.sessionId === 'session-meta');
-    expect(session?.platform).toBe('Android');
-    expect(session?.automationName).toBe('UiAutomator2');
-    expect(session?.deviceName).toBe('Pixel 5');
+    expect(session?.platform).toBe('Windows');
+    expect(session?.automationName).toBe('Windows');
+    expect(session?.deviceName).toBe('WindowsPC');
   });
 
   test('falls back to appium:platformName when platformName is absent', () => {
     const driver = makeMockDriver();
     setSession(driver, 'session-fallback', {
-      'appium:platformName': 'iOS',
+      'appium:platformName': 'Windows',
     });
     const session = listSessions().find(
       (s) => s.sessionId === 'session-fallback'
     );
-    expect(session?.platform).toBe('iOS');
+    expect(session?.platform).toBe('Windows');
   });
 });
 
@@ -212,7 +136,7 @@ describe('listSessions', () => {
   });
 
   test('returns currentContext and capabilities for each session', () => {
-    const caps = { platformName: 'Android' };
+    const caps = { platformName: 'Windows' };
     setSession(makeMockDriver(), 'session-ctx', caps);
     const session = listSessions()[0];
     expect(session.currentContext).toBe('NATIVE_APP');
@@ -471,52 +395,28 @@ describe('safeDeleteAllSessions', () => {
 // getPlatformName
 // ---------------------------------------------------------------------------
 describe('getPlatformName', () => {
-  test('returns platform.android for AndroidUiautomator2Driver instance', () => {
-    const driver = new (AndroidUiautomator2Driver as any)();
-    expect(getPlatformName(driver)).toBe(PLATFORM.android);
-  });
-
-  test('returns platform.ios for XCUITestDriver instance', () => {
-    const driver = new (XCUITestDriver as any)();
-    expect(getPlatformName(driver)).toBe(PLATFORM.ios);
-  });
-
-  test('returns platform.android for a Client with isAndroid=true', () => {
-    const client = { isAndroid: true, isIOS: false } as any;
-    expect(getPlatformName(client)).toBe(PLATFORM.android);
-  });
-
-  test('returns platform.ios for a Client with isIOS=true', () => {
-    const client = { isAndroid: false, isIOS: true } as any;
-    expect(getPlatformName(client)).toBe(PLATFORM.ios);
-  });
-
-  test('throws for an unrecognised driver type', () => {
-    const unknown = { isAndroid: false, isIOS: false } as any;
-    expect(() => getPlatformName(unknown)).toThrow('Unknown driver type');
+  test('returns platform.windows for a remote client', () => {
+    const client = {} as any;
+    expect(getPlatformName(client)).toBe(PLATFORM.windows);
   });
 
   test('falls back to session platformName for remote sessions', () => {
     const client = {
-      isAndroid: false,
-      isIOS: false,
-      sessionId: 'session-remote-android',
+      sessionId: 'session-remote-windows',
     } as any;
-    setSession(client, 'session-remote-android', {
-      platformName: 'Android',
+    setSession(client, 'session-remote-windows', {
+      platformName: 'Windows',
     });
-    expect(getPlatformName(client)).toBe(PLATFORM.android);
+    expect(getPlatformName(client)).toBe(PLATFORM.windows);
   });
 
   test('falls back to appium:platformName when platformName is absent', () => {
     const client = {
-      isAndroid: false,
-      isIOS: false,
-      sessionId: 'session-remote-ios-cap',
+      sessionId: 'session-remote-win-cap',
     } as any;
-    setSession(client, 'session-remote-ios-cap', {
-      'appium:platformName': 'iOS',
+    setSession(client, 'session-remote-win-cap', {
+      'appium:platformName': 'Windows',
     });
-    expect(getPlatformName(client)).toBe(PLATFORM.ios);
+    expect(getPlatformName(client)).toBe(PLATFORM.windows);
   });
 });

@@ -5,10 +5,13 @@ import { listSessions, safeDeleteAllSessions } from './session-store.js';
 import log from './logger.js';
 
 const server = new FastMCP({
-  name: 'MCP Appium',
+  name: 'MCP Appium Windows',
   version: '1.0.0',
   instructions:
-    'Intelligent MCP server providing AI assistants with powerful tools and resources for Appium mobile automation. For local Appium environment setup or troubleshooting, use appium_skills before running installation, doctor, or smoke-test steps.',
+    'MCP server providing AI assistants with powerful tools and resources for Appium Windows native application automation. ' +
+    'Supports automating UWP, WinForms, WPF, and classic Win32 apps via the Appium Windows driver. ' +
+    'Requires a running Appium server with the Windows driver installed. ' +
+    'For setup or troubleshooting, use appium_skills.',
 });
 
 registerResources(server);

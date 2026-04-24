@@ -3,28 +3,17 @@ import { describe, test, expect, jest } from '@jest/globals';
 jest.unstable_mockModule('../../../session-store', () => ({
   getDriver: jest.fn(),
   getPlatformName: jest.fn(),
-  PLATFORM: { ios: 'iOS', android: 'Android' },
-}));
-
-jest.unstable_mockModule('../../../command', () => ({
-  execute: jest.fn(),
+  PLATFORM: { windows: 'Windows' },
 }));
 
 jest.unstable_mockModule('../../../logger', () => ({
   default: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
 }));
 
-const { getDriver, getPlatformName, PLATFORM } =
-  await import('../../../session-store.js');
-const { execute } = await import('../../../command.js');
-
+const { getDriver } = await import('../../../session-store.js');
 const mockGetDriver = getDriver as jest.MockedFunction<typeof getDriver>;
-const mockGetPlatformName = getPlatformName as jest.MockedFunction<
-  typeof getPlatformName
->;
-const mockExecute = execute as jest.MockedFunction<typeof execute>;
 
-describe('appium_mobile_device_info tool', () => {
+describe('appium_device_info tool', () => {
   const mockServer = { addTool: jest.fn() } as any;
 
   async function getToolExecute() {
@@ -35,63 +24,6 @@ describe('appium_mobile_device_info tool', () => {
       -1
     )?.[0];
   }
-
-  describe('battery action', () => {
-    test('returns error when no driver is active', async () => {
-      const tool = await getToolExecute();
-      mockGetDriver.mockReturnValue(null as any);
-      const result = await tool.execute({ action: 'battery' }, undefined);
-      expect(result.isError).toBe(true);
-      expect(result.content[0].text).toBe(
-        'No active driver session. Call create_session first or pass a valid sessionId.'
-      );
-    });
-
-    test('returns formatted iOS battery info', async () => {
-      const tool = await getToolExecute();
-      mockGetDriver.mockReturnValue({} as any);
-      mockGetPlatformName.mockReturnValue(PLATFORM.ios);
-      mockExecute.mockResolvedValue({ level: 0.75, state: 2 } as any);
-
-      const result = await tool.execute({ action: 'battery' }, undefined);
-
-      const parsed = JSON.parse(result.content[0].text);
-      expect(parsed).toEqual({
-        platform: 'iOS',
-        level: '75%',
-        state: 'charging',
-      });
-    });
-
-    test('returns formatted Android battery info', async () => {
-      const tool = await getToolExecute();
-      mockGetDriver.mockReturnValue({} as any);
-      mockGetPlatformName.mockReturnValue(PLATFORM.android);
-      mockExecute.mockResolvedValue({ level: 0.3, state: 3 } as any);
-
-      const result = await tool.execute({ action: 'battery' }, undefined);
-
-      const parsed = JSON.parse(result.content[0].text);
-      expect(parsed).toEqual({
-        platform: 'Android',
-        level: '30%',
-        state: 'discharging',
-      });
-    });
-
-    test('returns error when execute rejects', async () => {
-      const tool = await getToolExecute();
-      mockGetDriver.mockReturnValue({} as any);
-      mockGetPlatformName.mockReturnValue(PLATFORM.ios);
-      mockExecute.mockRejectedValue(new Error('driver error'));
-
-      const result = await tool.execute({ action: 'battery' }, undefined);
-      expect(result.isError).toBe(true);
-      expect(result.content[0].text).toBe(
-        'Failed to get battery info: driver error'
-      );
-    });
-  });
 
   describe('info action', () => {
     test('returns error when no driver is active', async () => {
@@ -104,85 +36,60 @@ describe('appium_mobile_device_info tool', () => {
       );
     });
 
-    test('returns device info as formatted JSON', async () => {
+    test('returns session info as formatted JSON', async () => {
       const tool = await getToolExecute();
-      mockGetDriver.mockReturnValue({} as any);
-      const deviceData = {
-        model: 'iPhone 15',
-        os: 'iOS 17.0',
-        locale: 'en_US',
+      const sessionData = {
+        platformName: 'Windows',
+        'appium:automationName': 'Windows',
+        'appium:app': 'C:\\Windows\\System32\\notepad.exe',
       };
-      mockExecute.mockResolvedValue(deviceData as any);
+      mockGetDriver.mockReturnValue({
+        getSession: jest.fn<any>().mockResolvedValue(sessionData),
+      } as any);
 
       const result = await tool.execute({ action: 'info' }, undefined);
 
       expect(result.isError).toBeUndefined();
       const parsed = JSON.parse(result.content[0].text);
-      expect(parsed).toEqual(deviceData);
+      expect(parsed).toEqual(sessionData);
     });
 
-    test('returns error when execute rejects', async () => {
+    test('returns error when getSession rejects', async () => {
       const tool = await getToolExecute();
-      mockGetDriver.mockReturnValue({} as any);
-      mockExecute.mockRejectedValue(new Error('device unavailable'));
+      mockGetDriver.mockReturnValue({
+        getSession: jest
+          .fn<any>()
+          .mockRejectedValue(new Error('session error')),
+      } as any);
 
       const result = await tool.execute({ action: 'info' }, undefined);
       expect(result.isError).toBe(true);
-      expect(result.content[0].text).toBe(
-        'Failed to get device info: device unavailable'
-      );
+      expect(result.content[0].text).toContain('Failed to get session info');
     });
   });
 
-  describe('time action', () => {
+  describe('windows action', () => {
     test('returns error when no driver is active', async () => {
       const tool = await getToolExecute();
       mockGetDriver.mockReturnValue(null as any);
-      const result = await tool.execute({ action: 'time' }, undefined);
+      const result = await tool.execute({ action: 'windows' }, undefined);
       expect(result.isError).toBe(true);
-      expect(result.content[0].text).toBe(
-        'No active driver session. Call create_session first or pass a valid sessionId.'
-      );
     });
 
-    test('returns device time as string', async () => {
+    test('returns window handles', async () => {
       const tool = await getToolExecute();
-      mockGetDriver.mockReturnValue({} as any);
-      mockExecute.mockResolvedValue('2024-01-15T10:30:00+00:00' as any);
+      mockGetDriver.mockReturnValue({
+        getWindowHandles: jest.fn<any>().mockResolvedValue(['0x123', '0x456']),
+        getWindowHandle: jest.fn<any>().mockResolvedValue('0x123'),
+      } as any);
 
-      const result = await tool.execute({ action: 'time' }, undefined);
+      const result = await tool.execute({ action: 'windows' }, undefined);
 
       expect(result.isError).toBeUndefined();
-      expect(result.content[0].text).toBe('2024-01-15T10:30:00+00:00');
-    });
-
-    test('passes format parameter to execute', async () => {
-      const tool = await getToolExecute();
-      mockGetDriver.mockReturnValue({} as any);
-      mockExecute.mockResolvedValue('15/01/2024' as any);
-
-      const result = await tool.execute(
-        { action: 'time', format: 'DD/MM/YYYY' },
-        undefined
-      );
-
-      expect(result.isError).toBeUndefined();
-      expect(result.content[0].text).toBe('15/01/2024');
-      expect(mockExecute).toHaveBeenCalledWith(
-        expect.anything(),
-        'mobile: getDeviceTime',
-        { format: 'DD/MM/YYYY' }
-      );
-    });
-
-    test('returns error when execute rejects', async () => {
-      const tool = await getToolExecute();
-      mockGetDriver.mockReturnValue({} as any);
-      mockExecute.mockRejectedValue(new Error('timeout'));
-
-      const result = await tool.execute({ action: 'time' }, undefined);
-      expect(result.isError).toBe(true);
-      expect(result.content[0].text).toBe('Failed to get device time: timeout');
+      const parsed = JSON.parse(result.content[0].text);
+      expect(parsed.currentWindow).toBe('0x123');
+      expect(parsed.allWindows).toEqual(['0x123', '0x456']);
+      expect(parsed.totalWindows).toBe(2);
     });
   });
 });

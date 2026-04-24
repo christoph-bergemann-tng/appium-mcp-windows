@@ -1,19 +1,7 @@
 /**
- * Tool to get page source from the Android session
- *
- * TOOL EXTENSION GUIDE:
- * This tool demonstrates the traditional approach where metadata is defined inline.
- *
- * ALTERNATIVE APPROACH: You can also use YAML metadata files for better separation.
- * See src/tools/metadata/ for examples and src/tools/scroll-with-yaml.example.ts
- *
- * For detailed documentation on adding tools, see docs/CONTRIBUTING.md
+ * Tool to get page source and generate locators for Windows applications.
  */
 import { z } from 'zod';
-import {
-  isAndroidUiautomator2DriverSession,
-  isXCUITestDriverSession,
-} from '../../session-store.js';
 import { generateAllElementLocators } from '../../locators/generate-all-locators.js';
 import {
   createUIResource,
@@ -31,7 +19,7 @@ import {
 export default function generateLocators(server: any): void {
   server.addTool({
     name: 'generate_locators',
-    description: `Generate locators for all interactable elements on the current page. [PRIORITY 3: Use this for debugging/inspection or when you need comprehensive element info with locator suggestions]`,
+    description: `Generate locators for all interactable elements on the current Windows application screen. [PRIORITY 3: Use this for debugging/inspection or when you need comprehensive element info with locator suggestions]`,
     parameters: z.object({
       sessionId: z
         .string()
@@ -59,15 +47,10 @@ export default function generateLocators(server: any): void {
           return errorResult('Page source is empty or null.');
         }
 
-        let driverName: string;
-        if (isAndroidUiautomator2DriverSession(driver)) {
-          driverName = driver.caps.automationName?.toLowerCase() ?? '';
-        } else if (isXCUITestDriverSession(driver)) {
-          driverName = driver.caps.automationName?.toLowerCase() ?? '';
-        } else {
-          driverName =
-            driver.capabilities['appium:automationName']?.toLowerCase() ?? '';
-        }
+        // For Windows, the automation name is 'windows'
+        const driverName =
+          driver.capabilities?.['appium:automationName']?.toLowerCase() ??
+          'windows';
 
         const interactableElements = generateAllElementLocators(
           pageSource,
@@ -80,7 +63,7 @@ export default function generateLocators(server: any): void {
           JSON.stringify({
             interactableElements,
             message: 'Page source retrieved successfully',
-            instruction: `These are the locators for the current page. Use this to generate code for the current page.
+            instruction: `These are the locators for the current Windows application screen. Use this to generate code for the current page.
                      Using the template provided by generate://code-with-locators resource.`,
           })
         );
